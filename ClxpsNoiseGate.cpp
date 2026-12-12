@@ -9,7 +9,9 @@
 #include <string.h>
 #include <math.h>
 #include <algorithm>
+#if defined(__SSE__)
 #include <xmmintrin.h>
+#endif
 
 //============================================================ VST2 ABI (own headers)
 struct AEffect;
@@ -215,7 +217,9 @@ static void processReplacing (AEffect* e, float** in, float** out, int32_t frame
     const float dnAmt = dnOn ? toReal (P_DENOISE, P[P_DENOISE]) * 0.01f : 0.f;
     const float outG = powf (10.f, toReal (P_OUT, P[P_OUT]) / 20.f);
     const float cut = toReal (P_HPF, P[P_HPF]);
+#if defined(__SSE__)
     _mm_setcsr (_mm_getcsr() | 0x8040);
+#endif
     pl->hp[0].set (fs, cut); pl->hp[1].set (fs, cut);
     // keep per-channel filter state, only coefficients change
     float peak = 0, minG = 1;
