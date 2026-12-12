@@ -9,6 +9,7 @@
 #include <string.h>
 #include <math.h>
 #include <algorithm>
+#include <xmmintrin.h>
 
 //============================================================ VST2 ABI (own headers)
 struct AEffect;
@@ -113,7 +114,7 @@ static void fft (float* re, float* im, bool inverse)
 
 struct Denoiser
 {
-    float win[FN], inR[FN], outR[FN], noise[BINS], gs[BINS];
+    float win[FN], inR[FN], outR[FN], noise[BINS], gs[BINS], re[FN], im[FN];
     int wp, cnt;
     Denoiser()
     {
@@ -138,7 +139,6 @@ struct Denoiser
     }
     void frame (float amount)
     {
-        static float re[FN], im[FN];
         for (int i = 0; i < FN; ++i) { re[i] = inR[(wp + i) % FN] * win[i]; im[i] = 0; }
         fft (re, im, false);
         const float alpha = 1.f + 2.5f * amount, floorG = 1.f - 0.92f * amount;
@@ -199,6 +199,11 @@ static void setParam (Plugin* pl, int i, float n)
 static void processReplacing (AEffect* e, float** in, float** out, int32_t frames)
 {
     Plugin* pl = (Plugin*) e->object;
+    if (!pl || !in || !out || frames <= 0) return;
+    float* inB[2]  = { in[0],  in[1]  ? in[1]  : in[0]  };
+    float* outB[2] = { out[0], out[1] ? out[1] : out[0] };
+    if (!inB[0] || !outB[0]) return;
+    in = inB; out = outB;
     float* P = pl->p;
     const float thr = toReal (P_THRESH, P[P_THRESH]);
     const float rng = powf (10.f, toReal (P_RANGE, P[P_RANGE]) / 20.f);
@@ -210,6 +215,7 @@ static void processReplacing (AEffect* e, float** in, float** out, int32_t frame
     const float dnAmt = dnOn ? toReal (P_DENOISE, P[P_DENOISE]) * 0.01f : 0.f;
     const float outG = powf (10.f, toReal (P_OUT, P[P_OUT]) / 20.f);
     const float cut = toReal (P_HPF, P[P_HPF]);
+    _mm_setcsr (_mm_getcsr() | 0x8040);
     pl->hp[0].set (fs, cut); pl->hp[1].set (fs, cut);
     // keep per-channel filter state, only coefficients change
     float peak = 0, minG = 1;
@@ -217,6 +223,7 @@ static void processReplacing (AEffect* e, float** in, float** out, int32_t frame
     for (int i = 0; i < frames; ++i)
     {
         float x[2] = { in[0][i], in[1][i] }, det = 0;
+        for (int c = 0; c < 2; ++c) if (!(fabsf (x[c]) < 1e6f)) x[c] = 0.f;   // NaN/inf guard
         for (int c = 0; c < 2; ++c) { x[c] = pl->hp[c].run (x[c]); det = std::max (det, fabsf (x[c])); }
         peak = std::max (peak, det);
         pl->smEnv = std::max (det, pl->smEnv * 0.9995f);
@@ -232,7 +239,8 @@ static void processReplacing (AEffect* e, float** in, float** out, int32_t frame
         {
             float dry;
             float y = pl->dn[c].process (x[c], dnAmt, dry) * pl->gain;
-            out[c][i] = (listen ? dry - y : y) * outG;
+            float o = (listen ? dry - y : y) * outG;
+            out[c][i] = (fabsf (o) < 1e6f) ? o : 0.f;
         }
     }
     pl->inLevel = peak; pl->gateGain = minG;
