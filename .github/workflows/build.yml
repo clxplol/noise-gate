@@ -1,0 +1,17 @@
+name: Build Clxps Noise Gate
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MinGW
+        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64 g++-mingw-w64-i686
+      - name: Build 64-bit VST2
+        run: x86_64-w64-mingw32-g++ -O2 -shared -static -static-libgcc -static-libstdc++ ClxpsNoiseGate.cpp -o Clxps_Noise_Gate_x64.dll -luser32 -lgdi32
+      - name: Build 32-bit VST2
+        run: i686-w64-mingw32-g++ -O2 -shared -static -static-libgcc -static-libstdc++ ClxpsNoiseGate.cpp -o Clxps_Noise_Gate_x86.dll -luser32 -lgdi32
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Clxps-Noise-Gate-VST2
+          path: "*.dll"
